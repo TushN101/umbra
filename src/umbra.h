@@ -8,6 +8,7 @@
 #include <QScreen>
 #include <QDebug>
 #include <QRect>
+#include <QPushButton>
 #include <QPoint>
 #include <QImage>
 #include <QPainter>
@@ -15,6 +16,7 @@
 #include <QGuiApplication>
 #include <QBrush>
 #include <QMenu>
+#include <QSettings>
 #include <QAction>
 #include <QStack>
 #include <QSlider>
@@ -23,8 +25,12 @@
 #include <QCursor>
 #include <QColorDialog>
 
-// #include <cmath> <- not needed since no ellipse impleemntation
-
+#define penIconPath    ":/icon/pen.png"
+#define eraserIconPath ":/icon/eraser.png"
+#define penX            0
+#define penY            32
+#define eraserX         12
+#define eraserY         29
 
 class Umbra : public QWidget{
 
@@ -42,14 +48,23 @@ protected:
     void changeIcon();
 
 private:
+    QSettings settings;
     QImage image;
     QScreen *screen;
     QRect rect;
     QPoint lastPoint;
     QStack<QImage> undoStack;
-    QColor color;
+
+    QColor brushColor;
     int brushSize = 5;
     int eraserSize = 10;
-    int type = 1;
-    bool hasIcon = true;
+    int toolType = 1;
+    int hasIcon = 1;
+    int undoMaxSize = 15;
+
+    QPixmap penPixmap{penIconPath};
+    QCursor penCursor{penPixmap, penX, penY};
+
+    QPixmap eraserPixmap{eraserIconPath};
+    QCursor eraserCursor{eraserPixmap, eraserX, eraserY};
 };
