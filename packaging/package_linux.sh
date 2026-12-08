@@ -45,10 +45,32 @@ chmod +x \
 export APPIMAGE_EXTRACT_AND_RUN=1
 export QMAKE="$QMAKE_BIN"
 
-# Bundle both X11 (xcb) and native Wayland platform plugins so Umbra runs smoothly
-# on both Ubuntu (GNOME Wayland/X11) and Fedora (GNOME/KDE Wayland).
-export EXTRA_PLATFORM_PLUGINS="libqxcb.so;libqwayland-generic.so;libqwayland-egl.so"
-export EXTRA_QT_PLUGINS="wayland-shell-integration;wayland-decoration-client;wayland-graphics-integration-client;xcbglintegrations"
+QT_PLUGINS_DIR="$("$QMAKE_BIN" -query QT_INSTALL_PLUGINS)"
+
+# Dynamically include available X11 (xcb) and native Wayland platform plugins
+PLATFORM_LIST=()
+for plug in libqxcb.so libqwayland-generic.so libqwayland-egl.so libqwayland.so; do
+    if [[ -f "$QT_PLUGINS_DIR/platforms/$plug" ]]; then
+        PLATFORM_LIST+=("$plug")
+    fi
+done
+if [[ ${#PLATFORM_LIST[@]} -gt 0 ]]; then
+    EXTRA_PLATFORM_PLUGINS="$(IFS=';'; echo "${PLATFORM_LIST[*]}")"
+    export EXTRA_PLATFORM_PLUGINS
+    echo "Bundling platform plugins: $EXTRA_PLATFORM_PLUGINS"
+fi
+
+QT_SUBPLUGIN_LIST=()
+for dir in wayland-shell-integration wayland-decoration-client wayland-graphics-integration-client xcbglintegrations; do
+    if [[ -d "$QT_PLUGINS_DIR/$dir" ]]; then
+        QT_SUBPLUGIN_LIST+=("$dir")
+    fi
+done
+if [[ ${#QT_SUBPLUGIN_LIST[@]} -gt 0 ]]; then
+    EXTRA_QT_PLUGINS="$(IFS=';'; echo "${QT_SUBPLUGIN_LIST[*]}")"
+    export EXTRA_QT_PLUGINS
+    echo "Bundling Qt plugin groups: $EXTRA_QT_PLUGINS"
+fi
 
 # Deploy binary, desktop entry, icon, and Qt libraries into AppDir (without creating AppImage yet so we can prune first)
 PATH="$TOOLS_DIR:$PATH" "$TOOLS_DIR/linuxdeploy-x86_64.AppImage" \
@@ -59,7 +81,6 @@ PATH="$TOOLS_DIR:$PATH" "$TOOLS_DIR/linuxdeploy-x86_64.AppImage" \
     --plugin qt
 
 # Also copy Qt's lightweight offscreen platform plugin (~180 KB) so headless CI smoke tests work across distros
-QT_PLUGINS_DIR="$("$QMAKE_BIN" -query QT_INSTALL_PLUGINS)"
 if [[ -f "$QT_PLUGINS_DIR/platforms/libqoffscreen.so" ]]; then
     cp -f "$QT_PLUGINS_DIR/platforms/libqoffscreen.so" "$APPDIR/usr/plugins/platforms/"
 fi

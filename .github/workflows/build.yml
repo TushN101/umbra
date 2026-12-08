@@ -114,14 +114,13 @@ jobs:
             libxcb-xfixes0 \
             libxcb-xinerama0
 
-      - name: Install minimal Qt ${{ env.QT_VERSION }} (+ Wayland)
+      - name: Install minimal Qt ${{ env.QT_VERSION }}
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
           host: linux
           target: desktop
           arch: linux_gcc_64
-          modules: qtwayland
           cache: true
 
       - name: Configure & build Umbra (Release + LTO)
