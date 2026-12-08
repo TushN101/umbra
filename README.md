@@ -1,6 +1,7 @@
 # Umbra
 
-![Annotate everywhere](media/default.gif)
+<img width="800" height="600" alt="media" src="https://github.com/user-attachments/assets/7ac63b4a-8c2b-4385-9fba-9884e7ec6fa9" />
+
 
 Umbra is a lightweight, fast C++/Qt utility for annotating directly over any window. Designed for presentations, live demos, code walkthroughs, screenshots, and quick visual notes, Umbra runs standalone out of the box on **Linux (X11 & Wayland — Ubuntu, Fedora, and more)** and **Windows** with no Qt installation required.
 
