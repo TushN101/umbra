@@ -4,6 +4,8 @@
 
 #include <QColor>
 #include <QPoint>
+#include <QRect>
+#include <QString>
 #include <QVariantAnimation>
 #include <QWidget>
 
@@ -16,8 +18,6 @@ public:
     explicit ColorPopover(QWidget *parent = nullptr);
 
     void setColor(const QColor &color);
-    QColor color() const { return currentColor(); }
-
     void setThemeMode(ThemeMode mode);
     void openAt(const QPoint &anchorBottomCenter, const QRect &bounds);
     void dismiss();
@@ -25,13 +25,16 @@ public:
 signals:
     void colorChanged(const QColor &color);
     void nativePickerRequested();
-    void dismissed();
+    void tooltipRequested(const QRect &anchorInParent, const QString &title,
+                          const QString &shortcut, const QString &hint);
+    void tooltipDismissed();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
+    void leaveEvent(QEvent *event) override;
 
 private:
     enum class DragTarget {
@@ -54,10 +57,10 @@ private:
     QRectF nativeButtonRect() const;
 
     ThemeMode themeMode_ = ThemeMode::Dark;
-    qreal hue_ = 0.0;        // 0..1
-    qreal sat_ = 0.0;        // 0..1
-    qreal val_ = 1.0;        // 0..1
-    qreal alpha_ = 1.0;      // 0..1
+    qreal hue_ = 0.0;
+    qreal sat_ = 0.0;
+    qreal val_ = 1.0;
+    qreal alpha_ = 1.0;
     DragTarget dragTarget_ = DragTarget::None;
     bool hoverNativeBtn_ = false;
     int hoverSwatch_ = -1;

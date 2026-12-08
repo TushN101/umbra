@@ -5,6 +5,7 @@
 
 #include <QColor>
 #include <QPoint>
+#include <QRect>
 #include <QRectF>
 #include <QString>
 #include <QVariantAnimation>
@@ -25,14 +26,14 @@ public:
     void setCanUndo(bool canUndo);
     void setCanRedo(bool canRedo);
     void setHasInk(bool hasInk);
+    void setHelpOpen(bool open);
     void setThemeMode(ThemeMode mode);
 
     void positionDefault(const QRect &parentBounds);
     void clampToBounds(const QRect &parentBounds);
     void setCollapsed(bool collapsed, bool animate = true);
-    bool isCollapsed() const { return collapsed_; }
 
-    QPoint paletteAnchorGlobalOrParent() const;
+    QPoint paletteAnchorInParent() const;
 
 signals:
     void toolSelected(Tool tool);
@@ -43,8 +44,12 @@ signals:
     void redoRequested();
     void clearRequested();
     void themeToggleRequested();
+    void helpRequested();
     void collapseRequested();
     void exitRequested();
+    void tooltipRequested(const QRect &anchorInParent, const QString &title,
+                          const QString &shortcut, const QString &hint);
+    void tooltipDismissed();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -64,6 +69,7 @@ private:
         RedoBtn,
         ClearBtn,
         ThemeBtn,
+        HelpBtn,
         CollapseBtn,
         ExitBtn
     };
@@ -74,7 +80,9 @@ private:
         int index = 0;
         Tool tool = Tool::Pen;
         ActionGlyph glyph = ActionGlyph::Pen;
-        QString tooltip;
+        QString tipTitle;
+        QString tipShortcut;
+        QString tipHint;
     };
 
     void rebuildLayout();
@@ -91,6 +99,7 @@ private:
     bool canUndo_ = false;
     bool canRedo_ = false;
     bool hasInk_ = false;
+    bool helpOpen_ = false;
 
     QVector<HitItem> items_;
     QVector<qreal> dividerXs_;

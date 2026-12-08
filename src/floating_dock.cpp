@@ -1,8 +1,6 @@
 #include "floating_dock.h"
 
-#include <QFontMetrics>
 #include <QPainter>
-#include <QToolTip>
 #include <QtMath>
 
 namespace umbra {
@@ -48,22 +46,24 @@ void FloatingDock::rebuildLayout() {
 
     // 1. Drag grip handle
     items_.push_back({ItemKind::Grip, QRectF(x, top + 6, 14, kPillHeight - 12), 0, Tool::Pen, ActionGlyph::Pen,
-                      QStringLiteral("Drag to reposition toolbar")});
+                      QStringLiteral("Move Toolbar"), QString(), QStringLiteral("Drag to reposition anywhere")});
     x += 18.0;
 
     // 2. Drawing tools
     struct ToolSpec {
         Tool tool;
-        const char *tip;
+        const char *title;
+        const char *shortcut;
+        const char *hint;
     };
     const ToolSpec toolSpecs[] = {
-        {Tool::Pen,         "Pen (1)  ·  Hold Shift for straight line"},
-        {Tool::Highlighter, "Highlighter (2)"},
-        {Tool::Line,        "Line (3)"},
-        {Tool::Arrow,       "Arrow (4)"},
-        {Tool::Rectangle,   "Rectangle (5)  ·  Hold Shift for square"},
-        {Tool::Ellipse,     "Ellipse (6)  ·  Hold Shift for circle"},
-        {Tool::Eraser,      "Eraser (E / Middle Click)"},
+        {Tool::Pen,         "Pen",         "1", "Hold Shift for straight line"},
+        {Tool::Highlighter, "Highlighter", "2", "Uniform translucent stroke"},
+        {Tool::Line,        "Line",        "3", "Hold Shift to snap 15°"},
+        {Tool::Arrow,       "Arrow",       "4", "Hold Shift to snap 15°"},
+        {Tool::Rectangle,   "Rectangle",   "5", "Hold Shift for square"},
+        {Tool::Ellipse,     "Ellipse",     "6", "Hold Shift for circle"},
+        {Tool::Eraser,      "Eraser",      "E", "Or middle-click to toggle"},
     };
     for (int i = 0; i < static_cast<int>(sizeof(toolSpecs) / sizeof(toolSpecs[0])); ++i) {
         const auto &spec = toolSpecs[i];
@@ -72,7 +72,9 @@ void FloatingDock::rebuildLayout() {
                           i,
                           spec.tool,
                           glyphForTool(spec.tool),
-                          QString::fromUtf8(spec.tip)});
+                          QString::fromUtf8(spec.title),
+                          QString::fromUtf8(spec.shortcut),
+                          QString::fromUtf8(spec.hint)});
         x += kBtnSize + 2.0;
     }
 
@@ -89,7 +91,9 @@ void FloatingDock::rebuildLayout() {
                           i,
                           Tool::Pen,
                           ActionGlyph::Palette,
-                          QString::fromUtf8(swatches[i].name)});
+                          QString::fromUtf8(swatches[i].name),
+                          QString(),
+                          QString()});
         x += kSwatchSize + 6.0;
     }
 
@@ -99,7 +103,9 @@ void FloatingDock::rebuildLayout() {
                       0,
                       Tool::Pen,
                       ActionGlyph::Palette,
-                      QStringLiteral("Custom Color & Opacity")});
+                      QStringLiteral("Custom Color"),
+                      QString(),
+                      QStringLiteral("HSV spectrum & opacity")});
     x += kBtnSize + 6.0;
 
     dividerXs_.push_back(x);
@@ -113,7 +119,9 @@ void FloatingDock::rebuildLayout() {
                       0,
                       Tool::Pen,
                       ActionGlyph::Pen,
-                      QStringLiteral("Tool Size (Scroll Wheel or [ ])")});
+                      QStringLiteral("Tool Size"),
+                      QStringLiteral("Scroll"),
+                      QStringLiteral("Or press [ and ] keys")});
     x += kSliderWidth + 4.0;
 
     sizeReadoutRect_ = QRectF(x, cy - 12.0, 34.0, 24.0);
@@ -122,19 +130,22 @@ void FloatingDock::rebuildLayout() {
     dividerXs_.push_back(x);
     x += 8.0;
 
-    // 5. Utility action buttons
+    // 5. Utility action buttons (including dedicated '?' Help button)
     struct ActionSpec {
         ItemKind kind;
         ActionGlyph glyph;
-        const char *tip;
+        const char *title;
+        const char *shortcut;
+        const char *hint;
     };
     const ActionSpec actions[] = {
-        {ItemKind::UndoBtn,     ActionGlyph::Undo,     "Undo (Ctrl+Z)"},
-        {ItemKind::RedoBtn,     ActionGlyph::Redo,     "Redo (Ctrl+Y)"},
-        {ItemKind::ClearBtn,    ActionGlyph::Clear,    "Clear Canvas (Ctrl+C)"},
-        {ItemKind::ThemeBtn,    ActionGlyph::ThemeSun, "Toggle Dark / Light Glass (T)"},
-        {ItemKind::CollapseBtn, ActionGlyph::HideDock, "Hide Toolbar (Tab)"},
-        {ItemKind::ExitBtn,     ActionGlyph::Close,    "Exit Umbra (Esc)"},
+        {ItemKind::UndoBtn,     ActionGlyph::Undo,     "Undo",             "Ctrl+Z", ""},
+        {ItemKind::RedoBtn,     ActionGlyph::Redo,     "Redo",             "Ctrl+Y", ""},
+        {ItemKind::ClearBtn,    ActionGlyph::Clear,    "Clear Canvas",     "Ctrl+C", "Undoable with Ctrl+Z"},
+        {ItemKind::ThemeBtn,    ActionGlyph::ThemeSun, "Switch Glass",     "T",      "Dark / Light appearance"},
+        {ItemKind::HelpBtn,     ActionGlyph::Help,     "Help & Shortcuts", "?",      ""},
+        {ItemKind::CollapseBtn, ActionGlyph::HideDock, "Hide Toolbar",     "Tab",    ""},
+        {ItemKind::ExitBtn,     ActionGlyph::Close,    "Exit Umbra",       "Esc",    ""},
     };
     for (const auto &act : actions) {
         items_.push_back({act.kind,
@@ -142,7 +153,9 @@ void FloatingDock::rebuildLayout() {
                           0,
                           Tool::Pen,
                           act.glyph,
-                          QString::fromUtf8(act.tip)});
+                          QString::fromUtf8(act.title),
+                          QString::fromUtf8(act.shortcut),
+                          QString::fromUtf8(act.hint)});
         x += kBtnSize + 2.0;
     }
 
@@ -197,6 +210,13 @@ void FloatingDock::setHasInk(bool hasInk) {
     }
 }
 
+void FloatingDock::setHelpOpen(bool open) {
+    if (helpOpen_ != open) {
+        helpOpen_ = open;
+        update();
+    }
+}
+
 void FloatingDock::setThemeMode(ThemeMode mode) {
     if (themeMode_ != mode) {
         themeMode_ = mode;
@@ -231,6 +251,10 @@ void FloatingDock::setCollapsed(bool collapsed, bool animate) {
         return;
     }
     collapsed_ = collapsed;
+    if (collapsed_) {
+        hoveredIndex_ = -1;
+        emit tooltipDismissed();
+    }
     if (!animate) {
         visibilityProgress_ = collapsed_ ? 0.0 : 1.0;
         if (collapsed_) {
@@ -255,7 +279,7 @@ void FloatingDock::setCollapsed(bool collapsed, bool animate) {
     collapseAnim_->start();
 }
 
-QPoint FloatingDock::paletteAnchorGlobalOrParent() const {
+QPoint FloatingDock::paletteAnchorInParent() const {
     const QPoint localAnchor(qRound(paletteItemRect_.center().x()), qRound(pillRect_.top()) - 6);
     return pos() + localAnchor;
 }
@@ -321,7 +345,7 @@ void FloatingDock::paintEvent(QPaintEvent *) {
 
         switch (item.kind) {
             case ItemKind::Grip: {
-                QColor dot = hovered ? theme.textSecondary : theme.textMuted;
+                const QColor dot = hovered ? theme.textSecondary : theme.textMuted;
                 p.setPen(Qt::NoPen);
                 p.setBrush(dot);
                 const qreal cx = item.rect.center().x();
@@ -347,7 +371,6 @@ void FloatingDock::paintEvent(QPaintEvent *) {
                 const QColor glyphColor = active ? theme.accent : (hovered ? theme.textPrimary : theme.textSecondary);
                 paintGlyph(p, item.glyph, pill.adjusted(5.5, 5.5, -5.5, -5.5), glyphColor, active ? 1.85 : 1.65);
 
-                // Subtle active indicator dot under selected tool
                 if (active) {
                     p.setPen(Qt::NoPen);
                     p.setBrush(theme.accent);
@@ -386,7 +409,6 @@ void FloatingDock::paintEvent(QPaintEvent *) {
                     p.drawRoundedRect(pill, 10.0, 10.0);
                 }
                 paintGlyph(p, ActionGlyph::Palette, pill.adjusted(5.0, 5.0, -5.0, -5.0), theme.textPrimary, 1.8);
-                // Small center fill showing active custom color
                 p.setPen(QPen(theme.glassBorderOuter, 0.8));
                 p.setBrush(activeColor_);
                 p.drawEllipse(pill.center(), 3.2, 3.2);
@@ -396,18 +418,15 @@ void FloatingDock::paintEvent(QPaintEvent *) {
                 const qreal t = static_cast<qreal>(currentSize_ - minSize_) / qMax(1, maxSize_ - minSize_);
                 const qreal knobX = sliderTrackRect_.left() + t * sliderTrackRect_.width();
 
-                // Background track
                 p.setPen(Qt::NoPen);
                 p.setBrush(theme.sliderTrack);
                 p.drawRoundedRect(sliderTrackRect_, 2.0, 2.0);
 
-                // Active filled track
                 const QRectF filled(sliderTrackRect_.left(), sliderTrackRect_.top(),
                                     qMax(4.0, knobX - sliderTrackRect_.left()), sliderTrackRect_.height());
                 p.setBrush(theme.sliderFill);
                 p.drawRoundedRect(filled, 2.0, 2.0);
 
-                // Tactile Apple white circular knob
                 const qreal knobR = (hovered || draggingSlider_) ? 7.2 : 6.2;
                 const QPointF knobCenter(knobX, sliderTrackRect_.center().y());
                 p.setPen(QPen(theme.sliderKnobBorder, 1.0));
@@ -419,10 +438,16 @@ void FloatingDock::paintEvent(QPaintEvent *) {
             case ItemKind::RedoBtn:
             case ItemKind::ClearBtn:
             case ItemKind::ThemeBtn:
+            case ItemKind::HelpBtn:
             case ItemKind::CollapseBtn:
             case ItemKind::ExitBtn: {
                 const QRectF pill = item.rect.adjusted(1.5, 1.5, -1.5, -1.5);
-                if (enabled && (hovered || pressed)) {
+                const bool activeHelp = (item.kind == ItemKind::HelpBtn && helpOpen_);
+                if (activeHelp) {
+                    p.setPen(QPen(theme.itemActiveBorder, 1.0));
+                    p.setBrush(theme.itemActiveBg);
+                    p.drawRoundedRect(pill, 10.0, 10.0);
+                } else if (enabled && (hovered || pressed)) {
                     QColor bg = theme.itemHover;
                     if (item.kind == ItemKind::ExitBtn || item.kind == ItemKind::ClearBtn) {
                         bg = QColor(theme.danger.red(), theme.danger.green(), theme.danger.blue(), 42);
@@ -437,13 +462,15 @@ void FloatingDock::paintEvent(QPaintEvent *) {
                     glyph = (themeMode_ == ThemeMode::Dark) ? ActionGlyph::ThemeSun : ActionGlyph::ThemeMoon;
                 }
 
-                QColor iconColor = enabled ? (hovered ? theme.textPrimary : theme.textSecondary) : theme.textMuted;
+                QColor iconColor = activeHelp
+                                       ? theme.accent
+                                       : (enabled ? (hovered ? theme.textPrimary : theme.textSecondary) : theme.textMuted);
                 if (!enabled) {
                     iconColor.setAlpha(75);
                 } else if (hovered && (item.kind == ItemKind::ExitBtn || item.kind == ItemKind::ClearBtn)) {
                     iconColor = theme.danger;
                 }
-                paintGlyph(p, glyph, pill.adjusted(6.0, 6.0, -6.0, -6.0), iconColor, 1.7);
+                paintGlyph(p, glyph, pill.adjusted(6.0, 6.0, -6.0, -6.0), iconColor, activeHelp ? 1.85 : 1.7);
                 break;
             }
         }
@@ -461,12 +488,13 @@ void FloatingDock::mousePressEvent(QMouseEvent *event) {
         return;
     }
 
+    emit tooltipDismissed();
+
     const QPointF pos = eventPosF(event);
     const int idx = hitTest(pos);
     pressedIndex_ = idx;
 
     if (idx < 0) {
-        // Clicking empty pill space also allows smooth dock dragging
         if (pillRect_.contains(pos)) {
             draggingDock_ = true;
             dragOffset_ = eventGlobalPos(event) - this->pos();
@@ -495,8 +523,7 @@ void FloatingDock::mouseMoveEvent(QMouseEvent *event) {
 
     if (draggingDock_) {
         hasCustomPosition_ = true;
-        const QPoint target = eventGlobalPos(event) - dragOffset_;
-        restingPos_ = target;
+        restingPos_ = eventGlobalPos(event) - dragOffset_;
         if (parentWidget()) {
             clampToBounds(parentWidget()->rect());
         } else {
@@ -524,10 +551,16 @@ void FloatingDock::mouseMoveEvent(QMouseEvent *event) {
             } else {
                 setCursor(Qt::ArrowCursor);
             }
-            QToolTip::showText(eventGlobalPos(event) + QPoint(0, -34), item.tooltip, this);
+            const QRect anchorInParent(
+                this->pos().x() + qRound(item.rect.left()),
+                this->pos().y() + qRound(pillRect_.top()),
+                qRound(item.rect.width()),
+                qRound(pillRect_.height())
+            );
+            emit tooltipRequested(anchorInParent, item.tipTitle, item.tipShortcut, item.tipHint);
         } else {
             setCursor(Qt::ArrowCursor);
-            QToolTip::hideText();
+            emit tooltipDismissed();
         }
         update();
     }
@@ -571,7 +604,7 @@ void FloatingDock::mouseReleaseEvent(QMouseEvent *event) {
                     break;
                 }
                 case ItemKind::PaletteBtn:
-                    emit paletteRequested(paletteAnchorGlobalOrParent());
+                    emit paletteRequested(paletteAnchorInParent());
                     break;
                 case ItemKind::UndoBtn:
                     emit undoRequested();
@@ -584,6 +617,9 @@ void FloatingDock::mouseReleaseEvent(QMouseEvent *event) {
                     break;
                 case ItemKind::ThemeBtn:
                     emit themeToggleRequested();
+                    break;
+                case ItemKind::HelpBtn:
+                    emit helpRequested();
                     break;
                 case ItemKind::CollapseBtn:
                     emit collapseRequested();
@@ -604,7 +640,7 @@ void FloatingDock::mouseReleaseEvent(QMouseEvent *event) {
 
 void FloatingDock::leaveEvent(QEvent *) {
     hoveredIndex_ = -1;
-    QToolTip::hideText();
+    emit tooltipDismissed();
     update();
 }
 

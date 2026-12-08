@@ -3,6 +3,8 @@
 #include "theme.h"
 
 #include <QColor>
+#include <QPoint>
+#include <QRectF>
 #include <QString>
 #include <QTimer>
 #include <QVariantAnimation>
@@ -19,13 +21,12 @@ public:
     void setThemeMode(ThemeMode mode);
     void showMessage(const QString &title, const QString &subtitle = QString(),
                      const QColor &dotColor = QColor(), int dotDiameter = 0);
+    void reposition();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
-    void reposition();
-
     ThemeMode themeMode_ = ThemeMode::Dark;
     QString title_;
     QString subtitle_;
@@ -46,16 +47,27 @@ public:
     void setThemeMode(ThemeMode mode);
     void toggleVisible();
     void dismiss();
+    void recenter();
+    bool isOpen() const { return open_; }
+
+signals:
+    void visibilityChanged(bool visible);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void leaveEvent(QEvent *event) override;
 
 private:
-    void recenter();
+    QRectF cardRect() const;
+    QRectF closeButtonRect() const;
 
     ThemeMode themeMode_ = ThemeMode::Dark;
+    bool open_ = false;
+    bool closeHovered_ = false;
     qreal progress_ = 0.0;
+    QPoint restingPos_;
     QVariantAnimation *anim_ = nullptr;
 };
 

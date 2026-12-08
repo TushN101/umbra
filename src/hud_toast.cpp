@@ -1,7 +1,10 @@
 #include "hud_toast.h"
 
+#include "icons.h"
+
 #include <QFontMetrics>
 #include <QPainter>
+#include <QStringList>
 #include <QVector>
 
 namespace umbra {
@@ -48,8 +51,8 @@ void HudToast::showMessage(const QString &title, const QString &subtitle, const 
 
     const QFont titleFont = uiFont(10, QFont::DemiBold);
     const QFont subFont = uiFont(9, QFont::Normal);
-    QFontMetrics fmTitle(titleFont);
-    QFontMetrics fmSub(subFont);
+    const QFontMetrics fmTitle(titleFont);
+    const QFontMetrics fmSub(subFont);
 
     int contentW = fmTitle.horizontalAdvance(title_);
     if (!subtitle_.isEmpty()) {
@@ -97,8 +100,8 @@ void HudToast::paintEvent(QPaintEvent *) {
 
     const QFont titleFont = uiFont(10, QFont::DemiBold);
     const QFont subFont = uiFont(9, QFont::Medium);
-    QFontMetrics fmTitle(titleFont);
-    QFontMetrics fmSub(subFont);
+    const QFontMetrics fmTitle(titleFont);
+    const QFontMetrics fmSub(subFont);
 
     const int dotSlot = dotDiameter_ > 0 ? (qBound(10, dotDiameter_, 22) + 10) : 0;
     const int titleW = fmTitle.horizontalAdvance(title_);
@@ -137,9 +140,52 @@ void HudToast::paintEvent(QPaintEvent *) {
 
 // ---------------------------------------------------------------------------
 
+namespace {
+
+struct ShortcutEntry {
+    const char *label;
+    QStringList keys; // Rendered as crisp individual keycap pills
+};
+
+void drawKeycapsRightAligned(QPainter &p, qreal rightEdge, qreal rowTop, qreal rowHeight,
+                             const QStringList &keys, const ThemeTokens &theme) {
+    const QFont keyFont = uiFont(8, QFont::DemiBold);
+    const QFontMetrics fm(keyFont);
+    const qreal capH = 20.0;
+    const qreal capY = rowTop + (rowHeight - capH) / 2.0;
+
+    qreal x = rightEdge;
+    for (int i = static_cast<int>(keys.size()) - 1; i >= 0; --i) {
+        const QString &tok = keys[i];
+        if (tok == QStringLiteral("/") || tok == QStringLiteral("+")) {
+            const int sepW = fm.horizontalAdvance(tok) + 6;
+            x -= sepW;
+            p.setFont(uiFont(8, QFont::Normal));
+            p.setPen(theme.textMuted);
+            p.drawText(QRectF(x, capY, sepW, capH), Qt::AlignCenter, tok);
+            continue;
+        }
+        const int capW = qMax(22, fm.horizontalAdvance(tok) + 12);
+        x -= capW;
+        const QRectF capRect(x, capY, capW, capH);
+
+        p.setPen(QPen(theme.glassBorderInner, 0.9));
+        p.setBrush(theme.itemHover);
+        p.drawRoundedRect(capRect, 6.0, 6.0);
+
+        p.setFont(keyFont);
+        p.setPen(theme.textPrimary);
+        p.drawText(capRect, Qt::AlignCenter, tok);
+        x -= 4.0;
+    }
+}
+
+} // namespace
+
 ShortcutsOverlay::ShortcutsOverlay(QWidget *parent) : QWidget(parent) {
     setAttribute(Qt::WA_TranslucentBackground);
-    setFixedSize(412, 376);
+    setMouseTracking(true);
+    setFixedSize(616, 412);
     hide();
 
     anim_ = new QVariantAnimation(this);
@@ -147,10 +193,12 @@ ShortcutsOverlay::ShortcutsOverlay(QWidget *parent) : QWidget(parent) {
     anim_->setEasingCurve(QEasingCurve::OutCubic);
     connect(anim_, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
         progress_ = v.toReal();
+        const int ySlide = qRound((1.0 - progress_) * 10.0);
+        move(restingPos_.x(), restingPos_.y() + ySlide);
         update();
     });
     connect(anim_, &QVariantAnimation::finished, this, [this]() {
-        if (progress_ <= 0.01) {
+        if (!open_ && progress_ <= 0.01) {
             hide();
         }
     });
@@ -166,17 +214,28 @@ void ShortcutsOverlay::recenter() {
         return;
     }
     const QRect r = parentWidget()->rect();
-    move(r.center().x() - width() / 2, r.center().y() - height() / 2);
+    restingPos_ = QPoint(
+        qMax(r.left() + 8, r.center().x() - width() / 2),
+        qMax(r.top() + 8, r.center().y() - height() / 2)
+    );
+    if (isVisible()) {
+        move(restingPos_);
+    }
 }
 
 void ShortcutsOverlay::toggleVisible() {
-    if (isVisible() && progress_ > 0.5) {
+    if (open_) {
         dismiss();
         return;
     }
+    open_ = true;
+    closeHovered_ = false;
     recenter();
+    move(restingPos_.x(), restingPos_.y() + 10);
     show();
     raise();
+    emit visibilityChanged(true);
+
     anim_->stop();
     anim_->setDuration(180);
     anim_->setStartValue(progress_);
@@ -185,14 +244,27 @@ void ShortcutsOverlay::toggleVisible() {
 }
 
 void ShortcutsOverlay::dismiss() {
-    if (!isVisible()) {
+    if (!open_ && !isVisible()) {
         return;
     }
+    open_ = false;
+    closeHovered_ = false;
+    emit visibilityChanged(false);
+
     anim_->stop();
     anim_->setDuration(120);
     anim_->setStartValue(progress_);
     anim_->setEndValue(0.0);
     anim_->start();
+}
+
+QRectF ShortcutsOverlay::cardRect() const {
+    return QRectF(rect()).adjusted(14.0, 12.0, -14.0, -16.0);
+}
+
+QRectF ShortcutsOverlay::closeButtonRect() const {
+    const QRectF c = cardRect();
+    return QRectF(c.right() - 46.0, c.top() + 18.0, 28.0, 28.0);
 }
 
 void ShortcutsOverlay::paintEvent(QPaintEvent *) {
@@ -201,72 +273,133 @@ void ShortcutsOverlay::paintEvent(QPaintEvent *) {
     }
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.setOpacity(progress_);
+    p.setOpacity(qBound(0.0, progress_, 1.0));
 
     const ThemeTokens theme = themeFor(themeMode_);
-    const QRectF card = rect().adjusted(12, 12, -12, -12);
+    const QRectF card = cardRect();
     drawGlassPanel(p, card, 20.0, theme, true);
+
+    // Header badge + title + subtitle
+    const QRectF badgeRect(card.left() + 22.0, card.top() + 19.0, 30.0, 30.0);
+    p.setPen(QPen(theme.itemActiveBorder, 1.0));
+    p.setBrush(theme.itemActiveBg);
+    p.drawRoundedRect(badgeRect, 9.0, 9.0);
+    paintGlyph(p, ActionGlyph::Help, badgeRect.adjusted(6.0, 6.0, -6.0, -6.0), theme.accent, 1.8);
 
     p.setFont(uiFont(12, QFont::DemiBold));
     p.setPen(theme.textPrimary);
-    p.drawText(QRectF(card.left() + 22, card.top() + 18, card.width() - 44, 24),
-               Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Keyboard & Mouse Shortcuts"));
+    p.drawText(QRectF(badgeRect.right() + 12.0, card.top() + 16.0, 340.0, 20.0),
+               Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Umbra Help & Shortcuts"));
 
     p.setFont(uiFont(8, QFont::Normal));
     p.setPen(theme.textMuted);
-    p.drawText(QRectF(card.left() + 22, card.top() + 40, card.width() - 44, 16),
-               Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Click anywhere or press ? to close"));
+    p.drawText(QRectF(badgeRect.right() + 12.0, card.top() + 36.0, 360.0, 16.0),
+               Qt::AlignLeft | Qt::AlignVCenter,
+               QStringLiteral("Quick reference for tools, gestures, and controls"));
 
+    // Interactive close (×) button
+    const QRectF closeBtn = closeButtonRect();
+    p.setPen(Qt::NoPen);
+    p.setBrush(closeHovered_ ? theme.itemHover : Qt::transparent);
+    p.drawRoundedRect(closeBtn, 9.0, 9.0);
+    paintGlyph(p, ActionGlyph::Close, closeBtn.adjusted(7.0, 7.0, -7.0, -7.0),
+               closeHovered_ ? theme.textPrimary : theme.textSecondary, 1.7);
+
+    // Header divider
+    const qreal bodyTop = card.top() + 66.0;
     p.setPen(QPen(theme.divider, 1.0));
-    p.drawLine(QPointF(card.left() + 20, card.top() + 64), QPointF(card.right() - 20, card.top() + 64));
+    p.drawLine(QPointF(card.left() + 20.0, bodyTop), QPointF(card.right() - 20.0, bodyTop));
 
-    struct Row {
-        const char *action;
-        const char *shortcut;
-    };
-    const QVector<Row> rows = {
-        {"Pen / Highlighter / Shapes", "1 – 6"},
-        {"Toggle Pen & Eraser",        "Middle Click  /  E"},
-        {"Straight Line / Perfect Shape", "Hold Shift"},
-        {"Resize Active Tool",         "Scroll  /  [  ]"},
-        {"Quick Context Menu",         "Right Click"},
-        {"Undo / Redo",                "Ctrl+Z  /  Ctrl+Y"},
-        {"Clear Canvas (Undoable)",    "Ctrl+C"},
-        {"Show / Hide Floating Dock",  "Tab"},
-        {"Switch Glass Theme",         "T"},
-        {"Exit Umbra",                 "Esc"},
+    // Two-column shortcut groups
+    const QVector<ShortcutEntry> leftRows = {
+        {"Pen",                  {QStringLiteral("1"), QStringLiteral("/"), QStringLiteral("P")}},
+        {"Highlighter",          {QStringLiteral("2"), QStringLiteral("/"), QStringLiteral("H")}},
+        {"Line",                 {QStringLiteral("3"), QStringLiteral("/"), QStringLiteral("L")}},
+        {"Arrow",                {QStringLiteral("4"), QStringLiteral("/"), QStringLiteral("A")}},
+        {"Rectangle",            {QStringLiteral("5"), QStringLiteral("/"), QStringLiteral("R")}},
+        {"Ellipse",              {QStringLiteral("6"), QStringLiteral("/"), QStringLiteral("O")}},
+        {"Toggle Eraser",        {QStringLiteral("E"), QStringLiteral("/"), QStringLiteral("Mid-Click")}},
+        {"Straight / Square",    {QStringLiteral("Shift")}},
     };
 
-    qreal y = card.top() + 76;
-    const qreal rowH = 26.0;
+    const QVector<ShortcutEntry> rightRows = {
+        {"Resize Tool",          {QStringLiteral("Scroll"), QStringLiteral("/"), QStringLiteral("[ ]")}},
+        {"Undo",                 {QStringLiteral("Ctrl"), QStringLiteral("+"), QStringLiteral("Z")}},
+        {"Redo",                 {QStringLiteral("Ctrl"), QStringLiteral("+"), QStringLiteral("Y")}},
+        {"Clear Canvas",         {QStringLiteral("Ctrl"), QStringLiteral("+"), QStringLiteral("C")}},
+        {"Context Menu",         {QStringLiteral("Right-Click")}},
+        {"Show / Hide Toolbar",  {QStringLiteral("Tab")}},
+        {"Dark / Light Glass",   {QStringLiteral("T")}},
+        {"Help / Exit",          {QStringLiteral("?"), QStringLiteral("/"), QStringLiteral("Esc")}},
+    };
 
-    for (const auto &row : rows) {
-        p.setFont(uiFont(9, QFont::Normal));
-        p.setPen(theme.textSecondary);
-        p.drawText(QRectF(card.left() + 22, y, 210, rowH), Qt::AlignLeft | Qt::AlignVCenter,
-                   QString::fromUtf8(row.action));
+    const qreal colGap = 28.0;
+    const qreal colW = (card.width() - 44.0 - colGap) / 2.0;
+    const qreal leftX = card.left() + 22.0;
+    const qreal rightX = leftX + colW + colGap;
 
-        const QString keyText = QString::fromUtf8(row.shortcut);
-        const QFont keyFont = uiFont(8, QFont::DemiBold);
-        QFontMetrics fm(keyFont);
-        const int pillW = fm.horizontalAdvance(keyText) + 18;
-        const QRectF keyRect(card.right() - 22 - pillW, y + 3, pillW, rowH - 6);
+    // Subtle vertical divider between columns
+    const qreal midX = leftX + colW + colGap / 2.0;
+    p.setPen(QPen(theme.divider, 1.0));
+    p.drawLine(QPointF(midX, bodyTop + 14.0), QPointF(midX, card.bottom() - 48.0));
 
-        p.setPen(QPen(theme.glassBorderInner, 0.9));
-        p.setBrush(theme.itemHover);
-        p.drawRoundedRect(keyRect, 6.0, 6.0);
+    auto drawColumn = [&](qreal x, const QString &heading, const QVector<ShortcutEntry> &rows) {
+        QFont headFont = uiFont(8, QFont::Bold);
+        headFont.setLetterSpacing(QFont::AbsoluteSpacing, 0.9);
+        p.setFont(headFont);
+        p.setPen(theme.textMuted);
+        p.drawText(QRectF(x, bodyTop + 12.0, colW, 18.0), Qt::AlignLeft | Qt::AlignVCenter, heading);
 
-        p.setFont(keyFont);
-        p.setPen(theme.textPrimary);
-        p.drawText(keyRect, Qt::AlignCenter, keyText);
+        qreal y = bodyTop + 34.0;
+        const qreal rowH = 29.0;
+        for (const auto &row : rows) {
+            p.setFont(uiFont(9, QFont::Normal));
+            p.setPen(theme.textSecondary);
+            p.drawText(QRectF(x, y, colW - 88.0, rowH), Qt::AlignLeft | Qt::AlignVCenter,
+                       QString::fromUtf8(row.label));
+            drawKeycapsRightAligned(p, x + colW, y, rowH, row.keys, theme);
+            y += rowH;
+        }
+    };
 
-        y += rowH;
+    drawColumn(leftX, QStringLiteral("DRAWING & SHAPES"), leftRows);
+    drawColumn(rightX, QStringLiteral("CANVAS & WORKSPACE"), rightRows);
+
+    // Footer tip bar
+    const qreal footerY = card.bottom() - 38.0;
+    p.setPen(QPen(theme.divider, 1.0));
+    p.drawLine(QPointF(card.left() + 20.0, footerY), QPointF(card.right() - 20.0, footerY));
+
+    p.setFont(uiFont(8, QFont::Normal));
+    p.setPen(theme.textMuted);
+    p.drawText(QRectF(card.left() + 22.0, footerY + 2.0, card.width() - 44.0, 34.0),
+               Qt::AlignCenter,
+               QStringLiteral("Tip: Drag the toolbar grip to reposition  ·  Clear Canvas is undoable  ·  Press Esc or ? to close"));
+}
+
+void ShortcutsOverlay::mouseMoveEvent(QMouseEvent *event) {
+    const bool overClose = closeButtonRect().contains(eventPosF(event));
+    if (overClose != closeHovered_) {
+        closeHovered_ = overClose;
+        setCursor(overClose ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        update();
     }
+    event->accept();
 }
 
 void ShortcutsOverlay::mousePressEvent(QMouseEvent *event) {
-    dismiss();
+    if (event->button() == Qt::LeftButton && closeButtonRect().contains(eventPosF(event))) {
+        dismiss();
+    }
     event->accept();
+}
+
+void ShortcutsOverlay::leaveEvent(QEvent *) {
+    if (closeHovered_) {
+        closeHovered_ = false;
+        setCursor(Qt::ArrowCursor);
+        update();
+    }
 }
 
 } // namespace umbra

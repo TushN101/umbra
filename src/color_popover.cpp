@@ -31,7 +31,6 @@ ColorPopover::ColorPopover(QWidget *parent) : QWidget(parent) {
     connect(anim_, &QVariantAnimation::finished, this, [this]() {
         if (animProgress_ <= 0.01) {
             hide();
-            emit dismissed();
         }
     });
 }
@@ -87,6 +86,7 @@ void ColorPopover::openAt(const QPoint &anchorBottomCenter, const QRect &bounds)
     raise();
 
     anim_->stop();
+    anim_->setDuration(170);
     anim_->setStartValue(0.0);
     anim_->setEndValue(1.0);
     anim_->start();
@@ -96,6 +96,10 @@ void ColorPopover::dismiss() {
     if (!isVisible()) {
         return;
     }
+    hoverNativeBtn_ = false;
+    hoverSwatch_ = -1;
+    emit tooltipDismissed();
+
     anim_->stop();
     anim_->setDuration(120);
     anim_->setStartValue(animProgress_);
@@ -127,11 +131,8 @@ QRectF ColorPopover::swatchRect(int index) const {
     const auto swatches = defaultSwatches();
     const int count = static_cast<int>(swatches.size());
     const qreal size = 22.0;
-    const qreal totalWidth = alpha.width();
-    const qreal gap = (totalWidth - count * size) / qMax(1, count - 1);
-    const qreal x = alpha.left() + index * (size + gap);
-    const qreal y = alpha.bottom() + 16.0;
-    return QRectF(x, y, size, size);
+    const qreal gap = (alpha.width() - count * size) / qMax(1, count - 1);
+    return QRectF(alpha.left() + index * (size + gap), alpha.bottom() + 16.0, size, size);
 }
 
 QRectF ColorPopover::nativeButtonRect() const {
@@ -188,7 +189,6 @@ void ColorPopover::paintEvent(QPaintEvent *) {
         p.setBrush(Qt::NoBrush);
         p.drawRoundedRect(sv, 10.0, 10.0);
 
-        // Handle
         const QPointF handle(sv.left() + sat_ * sv.width(), sv.top() + (1.0 - val_) * sv.height());
         QColor opaque = currentColor();
         opaque.setAlpha(255);
@@ -320,6 +320,7 @@ void ColorPopover::mousePressEvent(QMouseEvent *event) {
     if (event->button() != Qt::LeftButton) {
         return;
     }
+    emit tooltipDismissed();
     const QPointF pos = eventPosF(event);
 
     if (svRect().adjusted(-4, -4, 4, 4).contains(pos)) {
@@ -383,6 +384,21 @@ void ColorPopover::mouseMoveEvent(QMouseEvent *event) {
     if (overBtn != hoverNativeBtn_ || overSwatch != hoverSwatch_) {
         hoverNativeBtn_ = overBtn;
         hoverSwatch_ = overSwatch;
+        if (overSwatch >= 0) {
+            const QRectF sr = swatchRect(overSwatch);
+            const QRect anchor(this->pos().x() + qRound(sr.left()),
+                               this->pos().y() + qRound(sr.top()),
+                               qRound(sr.width()), qRound(sr.height()));
+            emit tooltipRequested(anchor, QString::fromUtf8(swatches[overSwatch].name), QString(), QString());
+        } else if (overBtn) {
+            const QRectF br = nativeButtonRect();
+            const QRect anchor(this->pos().x() + qRound(br.left()),
+                               this->pos().y() + qRound(br.top()),
+                               qRound(br.width()), qRound(br.height()));
+            emit tooltipRequested(anchor, QStringLiteral("System Color Picker"), QString(), QString());
+        } else {
+            emit tooltipDismissed();
+        }
         update();
     }
 
@@ -398,6 +414,13 @@ void ColorPopover::mouseMoveEvent(QMouseEvent *event) {
 void ColorPopover::mouseReleaseEvent(QMouseEvent *event) {
     dragTarget_ = DragTarget::None;
     event->accept();
+}
+
+void ColorPopover::leaveEvent(QEvent *) {
+    hoverNativeBtn_ = false;
+    hoverSwatch_ = -1;
+    emit tooltipDismissed();
+    update();
 }
 
 } // namespace umbra
