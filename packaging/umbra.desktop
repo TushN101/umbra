@@ -6,6 +6,6 @@ Comment=Lightweight screen annotation overlay for drawing and highlighting over 
 Exec=Umbra
 Icon=umbra
 Terminal=false
-Categories=Graphics;Utility;
+Categories=Utility;
 Keywords=annotate;draw;overlay;screen;presentation;markup;pen;
 StartupNotify=false

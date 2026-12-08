@@ -144,7 +144,8 @@ Plugins = plugins
 Libraries = lib
 EOF
 
-# Write clean AppRun launcher that auto-selects Wayland or X11 safely
+# Write clean AppRun launcher (remove linuxdeploy's symlink first so we don't overwrite usr/bin/Umbra!)
+rm -f "$APPDIR/AppRun"
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/usr/bin/env bash
 set -e
@@ -160,10 +161,10 @@ exec "${HERE}/usr/bin/Umbra" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"
 
-# 1. Build universal single-file AppImage (modern static FUSE3 runtime compatible with Ubuntu 22.04/24.04 & Fedora 38-42+)
+# 1. Build universal single-file AppImage (modern static FUSE3 runtime + fast, compact zstd compression)
 APPIMAGE_PATH="$OUTDIR/Umbra-v${VERSION}-linux-x86_64.AppImage"
 echo "Building AppImage: $APPIMAGE_PATH"
-ARCH=x86_64 "$TOOLS_DIR/appimagetool-x86_64.AppImage" --comp xz "$APPDIR" "$APPIMAGE_PATH"
+ARCH=x86_64 "$TOOLS_DIR/appimagetool-x86_64.AppImage" --comp zstd "$APPDIR" "$APPIMAGE_PATH"
 chmod +x "$APPIMAGE_PATH"
 
 # 2. Build portable FUSE-less .tar.xz bundle (ideal for keyboard shortcuts / minimal setups)
